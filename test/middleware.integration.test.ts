@@ -106,6 +106,53 @@ describe.each([
   ["Express 5", () => express5(), express5.static],
   ["Express 4", () => express4(), express4.static]
 ] as const)("%s integration", (_name, createApp, serveStatic) => {
+  it("negotiates browser, account and header preferences for the same URL", async () => {
+    const app = createApp();
+    let reads = 0;
+    app.use(
+      localizedStatic({
+        root: siteRoot,
+        locales: ["en", "ko"],
+        defaultLocale: "ko",
+        fallbackLocale: "en",
+        catalog: jsonDirectory({ root: catalogRoot }),
+        persistCookie: { name: "locale" },
+        getAccountLocale(req) {
+          reads++;
+          return req.get("X-Profile-Language");
+        }
+      })
+    );
+    const browser = await request(app)
+      .get("/?lang=ko")
+      .set("Cookie", "locale=en")
+      .set("X-Profile-Language", "en")
+      .expect(200);
+    expect(browser.headers["content-language"]).toBe("ko");
+    expect(browser.headers["set-cookie"]).toBeDefined();
+    await request(app)
+      .get("/")
+      .set("Cookie", "locale=en")
+      .set("X-Profile-Language", "ko")
+      .expect("content-language", "en");
+    expect(reads).toBe(0);
+    for (const [profile, expected] of [
+      ["en-US", "en"],
+      ["ko", "ko"],
+      ["fr", "en"],
+      ["", "ko"]
+    ] as const) {
+      const res = await request(app)
+        .get("/")
+        .set("X-Profile-Language", profile)
+        .set("Accept-Language", "ko")
+        .expect("content-language", expected);
+      expect(res.headers.vary).toBe("*");
+      expect(res.headers["set-cookie"]).toBeUndefined();
+      expect(res.text).toContain(`<html lang="${expected}">`);
+    }
+  });
+
   it("serves localized static HTML", async () => {
     const response = await request(addLocalizedMiddleware(createApp()))
       .get("/")
@@ -277,6 +324,9 @@ describe("localizedStatic behavior", () => {
       defaultLocale: "en",
       catalog: jsonDirectory({ root: catalogRoot })
     };
+    expect(() =>
+      localizedStatic({ ...base, getAccountLocale: true } as never)
+    ).toThrow("getAccountLocale");
     expect(() =>
       localizedStatic({ ...base, fallThrough: false } as never)
     ).toThrow("Unknown localizedStatic option");

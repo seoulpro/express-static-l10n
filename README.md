@@ -77,14 +77,14 @@ locales/
 }
 ```
 
-Locale detection is `?lang=` / `?locale=`, then the `locale` cookie, then
-`Accept-Language`, then `defaultLocale`. The order and names are configurable.
+Locale detection checks `?lang=` / `?locale=`, the `locale` cookie, the optional
+account language, `Accept-Language`, and finally `defaultLocale`. The order and names are configurable.
 
 Tags are canonicalized, matched exactly, then shortened one subtag at a time.
 For example, `zh-Hant-TW` selects `zh-Hant` before a different Chinese script.
 If no shortened tag matches, the first supported locale with the same base
-language is used. An unmatched candidate falls through to the next detection
-source or `defaultLocale`.
+language is used. An unmatched query, cookie, or header candidate falls through to the next
+source or `defaultLocale`. An unsupported account locale uses the configured fallback.
 
 `Accept-Language` candidates are ordered by quality. Wildcards, invalid quality
 values, and `q=0` entries do not supply a candidate; they do not exclude locales
@@ -181,7 +181,7 @@ localizedStatic({
   }),
   bundles: ["common"],
   detect: {
-    order: ["query", "cookie", "header"],
+    order: ["query", "cookie", "account", "header"],
     query: ["lang"],
     cookie: ["locale"]
   },
@@ -216,6 +216,12 @@ localizedStatic({
   `jsonDirectory` when choosing another bounded fan-out.
 - The returned middleware has `clearCache()`, which also clears a catalog
   provider that exposes the same method.
+- Provide `getAccountLocale(request)` to read the language from an account
+  loaded by earlier Express middleware. By default the query and browser cookie
+  take precedence, then the account, then `Accept-Language`. Return null or
+  undefined for a guest. An unsupported account language selects `fallbackLocale`
+  (or `defaultLocale` when omitted). With this source enabled, responses send
+  `Vary: *` and only explicit query or cookie choices are persisted.
 - `persistCookie` appends a `Path=/; SameSite=Lax` cookie. Existing `Set-Cookie`
   and `Vary` headers are preserved. `maxAgeSeconds` must be a non-negative safe
   integer.
