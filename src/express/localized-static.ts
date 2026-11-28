@@ -241,6 +241,7 @@ function validateOptions(options: LocalizedStaticOptions): {
     "bundles",
     "detect",
     "persistCookie",
+    "getAccountLocale",
     "index",
     "dotfiles",
     "fallthrough",
@@ -333,6 +334,12 @@ function validateOptions(options: LocalizedStaticOptions): {
   if (options.translatableAttributes !== undefined) {
     validateTranslatableAttributes(options.translatableAttributes);
   }
+  if (
+    options.getAccountLocale !== undefined &&
+    typeof options.getAccountLocale !== "function"
+  ) {
+    throw new TypeError("getAccountLocale must be a function");
+  }
   if (options.detect !== undefined) {
     if (
       typeof options.detect !== "object" ||
@@ -375,12 +382,15 @@ function validateOptions(options: LocalizedStaticOptions): {
       (!Array.isArray(options.detect.order) ||
         options.detect.order.some(
           (source) =>
-            source !== "query" && source !== "cookie" && source !== "header"
+            source !== "query" &&
+            source !== "cookie" &&
+            source !== "account" &&
+            source !== "header"
         ) ||
         new Set(options.detect.order).size !== options.detect.order.length)
     ) {
       throw new TypeError(
-        "detect.order must contain unique query, cookie, or header sources"
+        "detect.order must contain unique query, cookie, account, or header sources"
       );
     }
   }
@@ -489,7 +499,11 @@ export function localizedStatic(
     normalized.maxEntries,
     normalized.ttlMs
   );
-  const varyHeaders = varyHeadersForDetection(options.detect);
+  const varyHeaders = varyHeadersForDetection(
+    options.detect,
+    options.getAccountLocale !== undefined
+  );
+  const accountEnabled = varyHeaders.includes("*");
 
   const readHtml = async (candidate: FileCandidate): Promise<HtmlSource> => {
     const handle = await open(
@@ -556,14 +570,19 @@ export function localizedStatic(
         return;
       }
 
+      const fallbackLocale = options.fallbackLocale ?? options.defaultLocale;
       const resolved = resolveLocale(
         {
           query: request.query as Readonly<Record<string, unknown>>,
+          get accountLocale() {
+            return options.getAccountLocale?.(request);
+          },
           headers: request.headers
         },
         options.locales,
         options.defaultLocale,
-        options.detect
+        options.detect,
+        fallbackLocale
       );
 
       const source = await readHtml(candidate);
@@ -584,7 +603,6 @@ export function localizedStatic(
       ) {
         throw new TypeError("Page bundles must contain safe identifiers");
       }
-      const fallbackLocale = options.fallbackLocale ?? options.defaultLocale;
       const [selectedCatalog, fallbackCatalog] = await Promise.all([
         options.catalog.load(resolved.locale, bundles),
         resolved.locale === fallbackLocale
@@ -639,7 +657,12 @@ export function localizedStatic(
       for (const header of varyHeaders) {
         response.vary(header);
       }
-      if (options.persistCookie) {
+      if (
+        options.persistCookie &&
+        (!accountEnabled ||
+          resolved.source === "query" ||
+          resolved.source === "cookie")
+      ) {
         const cookie = [
           `${options.persistCookie.name}=${encodeURIComponent(resolved.locale)}`,
           "Path=/",

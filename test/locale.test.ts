@@ -156,6 +156,34 @@ describe("locale negotiation", () => {
     expect(result.locale).toBe("ko");
   });
 
+  it("supports region matching, account fallback, and a custom account order", () => {
+    const req = {
+      headers: { "accept-language": "ko" },
+      accountLocale: "en-US"
+    };
+    expect(resolveLocale(req, ["en", "ko"], "ko")).toEqual({
+      locale: "en",
+      source: "account",
+      requested: "en-US"
+    });
+    expect(
+      resolveLocale(
+        { ...req, accountLocale: "fr" },
+        ["en", "ko"],
+        "ko",
+        undefined,
+        "en"
+      )
+    ).toEqual({ locale: "en", source: "account-fallback", requested: "fr" });
+    expect(
+      resolveLocale(req, ["en", "ko"], "ko", { order: ["header", "account"] })
+        .source
+    ).toBe("header");
+    expect(() => resolveLocale(req, ["ko"], "ko", undefined, "en")).toThrow(
+      "accountFallbackLocale"
+    );
+  });
+
   it("validates the locale set", () => {
     expect(() => resolveLocale({ headers: {} }, [], "en")).toThrow(
       "at least one"

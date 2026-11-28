@@ -8,6 +8,7 @@ import type {
 const DEFAULT_ORDER: readonly LocaleDetectionSource[] = [
   "query",
   "cookie",
+  "account",
   "header"
 ];
 
@@ -173,7 +174,7 @@ function headerValue(request: LocaleRequest, name: string): string | undefined {
 }
 
 function candidatesForSource(
-  source: LocaleDetectionSource,
+  source: Exclude<LocaleDetectionSource, "account">,
   request: LocaleRequest,
   detection: NormalizedDetection
 ): string[] {
@@ -208,13 +209,18 @@ export function resolveLocale(
   request: LocaleRequest,
   locales: readonly string[],
   defaultLocale: string,
-  options?: LocaleDetectionOptions
+  options?: LocaleDetectionOptions,
+  accountFallbackLocale: string = defaultLocale
 ): ResolvedLocale {
   if (locales.length === 0) {
     throw new TypeError("locales must contain at least one locale");
   }
   if (!locales.includes(defaultLocale)) {
     throw new TypeError("defaultLocale must be included in locales");
+  }
+
+  if (!locales.includes(accountFallbackLocale)) {
+    throw new TypeError("accountFallbackLocale must be included in locales");
   }
 
   const detection = normalizeDetection(options);
@@ -225,6 +231,18 @@ export function resolveLocale(
   ]);
 
   for (const source of detection.order) {
+    if (source === "account") {
+      const requested = request.accountLocale;
+      if (requested == null || requested.trim() === "") continue;
+      const locale = supportedLocale(requested, locales);
+      return locale
+        ? { locale, source, requested }
+        : {
+            locale: accountFallbackLocale,
+            source: "account-fallback",
+            requested
+          };
+    }
     if (!enabled.has(source)) {
       continue;
     }
@@ -240,9 +258,11 @@ export function resolveLocale(
 }
 
 export function varyHeadersForDetection(
-  options?: LocaleDetectionOptions
+  options?: LocaleDetectionOptions,
+  hasAccountSource = false
 ): string[] {
   const detection = normalizeDetection(options);
+  if (hasAccountSource && detection.order.includes("account")) return ["*"];
   const vary: string[] = [];
   if (detection.cookie !== false) {
     vary.push("Cookie");

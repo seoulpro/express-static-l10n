@@ -1,4 +1,4 @@
-import type { RequestHandler } from "express";
+import type { Request, RequestHandler } from "express";
 
 export type MessageTree = {
   readonly [key: string]: string | MessageTree;
@@ -43,7 +43,7 @@ export interface JsonDirectoryOptions {
   maxBundles?: number;
 }
 
-export type LocaleDetectionSource = "query" | "cookie" | "header";
+export type LocaleDetectionSource = "query" | "cookie" | "account" | "header";
 
 export interface LocaleDetectionOptions {
   query?: readonly string[] | false;
@@ -53,13 +53,14 @@ export interface LocaleDetectionOptions {
 }
 
 export interface LocaleRequest {
+  readonly accountLocale?: string | null | undefined;
   query?: Readonly<Record<string, unknown>>;
   headers: Readonly<Record<string, string | readonly string[] | undefined>>;
 }
 
 export interface ResolvedLocale {
   locale: string;
-  source: LocaleDetectionSource | "default";
+  source: LocaleDetectionSource | "account-fallback" | "default";
   requested?: string;
 }
 
@@ -97,6 +98,8 @@ export interface LocalizedStaticOptions {
   catalog: CatalogProvider;
   bundles?: readonly string[];
   detect?: LocaleDetectionOptions;
+  /** Read a locale from an account already loaded by upstream middleware. */
+  getAccountLocale?: (request: Request) => string | null | undefined;
   persistCookie?: false | PersistCookieOptions;
   index?: string | false;
   dotfiles?: boolean;
